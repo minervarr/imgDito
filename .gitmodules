@@ -1,0 +1,9 @@
+[submodule "framework/vk_canvas"]
+	path = framework/vk_canvas
+	url = https://github.com/minervarr/Vk_Canvas_Lb_LAW.git
+[submodule "framework/archive_engine"]
+	path = framework/archive_engine
+	url = https://github.com/minervarr/archive_engine
+[submodule "third_party/libjpeg-turbo"]
+	path = third_party/libjpeg-turbo
+	url = https://github.com/libjpeg-turbo/libjpeg-turbo.git
