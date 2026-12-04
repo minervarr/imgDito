@@ -37,13 +37,20 @@ std::string fmt(const char* f, float v) { char b[32]; std::snprintf(b, sizeof b,
 void AppWindow::drawEditor(ui::Context& c, const Rect& area) {
     Canvas& cv = c.canvas();
     wm::Spec& spec = session_.spec;
-    const float pad = c.space(12), rowH = c.space(46), gap = c.space(6);
+    const float pad = c.space(12);
     const float x = area.x + pad, w = area.w - 2 * pad;
     const bool kbd = host_->keyboardInset() > 0;
+    // Controls share the height left under the preview: row height grows to fill it (capped), so a
+    // tall phone is evenly used instead of leaving a dead strip at the bottom.
+    const float units = 11.4f + (spec.logo ? 1.0f : 0.0f);   // rows, anchors count 0.8 each
+    const float previewFrac = kbd ? 0.0f : 0.40f;
+    const float ctrlH = area.h * (1.0f - previewFrac) - pad;
+    float rowH = std::clamp(ctrlH / (units * 1.14f), c.space(40), c.space(76));
+    const float gap = rowH * 0.14f;
 
     // ---- preview: photo with the watermark layer over it, aspect-fit ----
     const std::string& path = session_.images[size_t(session_.current)];
-    const float previewH = kbd ? 0.0f : area.h * 0.42f;
+    const float previewH = kbd ? 0.0f : std::max(area.h * previewFrac, area.h - pad - units * (rowH + gap) - gap);
     const Rect box{x, area.y + pad, w, previewH - pad};
     if (!kbd) {
         Tex* photo = texFor(path, 1280, previews_);

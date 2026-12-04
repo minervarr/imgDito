@@ -81,27 +81,34 @@ void AppWindow::drawHome(ui::Context& c, const Rect& area) {
         return;
     }
 
+    // Action bar pinned to the bottom (thumb reach); the list takes everything above it.
     const bool have = !session_.images.empty();
     const float half = (w - gap) / 2;
-    if (ui::button(c, "home.add"_id, {x, y, half, rowH}, "Add images")) pickImages();
-    if (ui::button(c, "home.wm"_id, {x + half + gap, y, half, rowH}, "Watermark...") && have) {
+    const float btnH = c.space(64);
+    const float barH = 2 * btnH + gap;
+    const float by0 = area.y + area.h - pad - barH;
+    if (ui::button(c, "home.add"_id, {x, by0, half, btnH}, "Add images")) pickImages();
+    if (ui::button(c, "home.wm"_id, {x + half + gap, by0, half, btnH}, "Watermark...") && have) {
         session_.current = std::clamp(session_.current, 0, int(session_.images.size()) - 1);
         specDirty_ = true;
         screen_ = Screen::Editor;
     }
-    y += rowH + gap;
-    if (ui::button(c, "home.export"_id, {x, y, half, rowH}, "Export images") && have) startExport(ExportJob::Kind::Images);
-    if (ui::button(c, "home.pdf"_id, {x + half + gap, y, half, rowH}, "Make PDF") && have) startExport(ExportJob::Kind::Pdf);
-    y += rowH + gap;
+    if (ui::button(c, "home.export"_id, {x, by0 + btnH + gap, half, btnH}, "Export images") && have) startExport(ExportJob::Kind::Images);
+    if (ui::button(c, "home.pdf"_id, {x + half + gap, by0 + btnH + gap, half, btnH}, "Make PDF") && have) startExport(ExportJob::Kind::Pdf);
+    const float listBottom = by0 - gap;
     if (!have) {
-        ui::label(c, {x, y, w, rowH}, "No images yet. Tap Add images.", ui::TypeRole::Secondary);
+        const float my = y + (listBottom - y) / 2 - rowH;
+        ui::label(c, {x, my, w, rowH}, "No images yet", ui::TypeRole::Title, true);
+        ui::label(c, {x, my + rowH, w, rowH}, "Tap Add images to start", ui::TypeRole::Secondary, true);
         return;
     }
+    ui::label(c, {x, y - gap, w, c.space(28)}, std::to_string(session_.images.size()) + " image(s)", ui::TypeRole::Secondary);
+    y += c.space(28);
 
     // Image list: thumbnail, name, move up / down / remove. Scrolls by dragging.
     Canvas& cv = c.canvas();
-    const float listH = area.y + area.h - y;
-    const float itemH = c.space(84);
+    const float listH = listBottom - y;
+    const float itemH = c.space(96);
     const float contentH = itemH * float(session_.images.size());
     const Rect list{x, y, w, listH};
     if (list.contains(input().pointerX, input().pointerY) && input().wheelDelta != 0)
