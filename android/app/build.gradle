@@ -1,0 +1,68 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = "io.nava.imgdito"
+
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+    }
+
+    compileSdkVersion 36
+    ndkVersion = "29.0.14206865"
+
+    defaultConfig {
+        applicationId "io.nava.imgdito"
+        minSdkVersion 30          // MANAGE_EXTERNAL_STORAGE semantics
+        targetSdkVersion 36
+        versionCode 1
+        versionName "0.1.0"
+
+        externalNativeBuild {
+            cmake {
+                // Native side always Release: image work is CPU-bound and a Debug .so
+                // would make the 48 MP checks meaningless. Debug SIGNING is separate.
+                arguments "-DCMAKE_BUILD_TYPE=Release"
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            // The one Java file this app needs: AppShellActivity (IME hosting).
+            java.srcDirs += '../../framework/vk_canvas/app_shell/platform/android/java'
+        }
+    }
+
+    // Debug signing only: the release build type is signed with the debug key too.
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig = signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "../CMakeLists.txt"
+        }
+    }
+
+    splits {
+        abi {
+            enable = true
+            reset()
+            include "arm64-v8a", "x86_64"
+            universalApk = false
+        }
+    }
+}
+
+// The native build produces assets (shaders, fonts); merge-assets must wait for it.
+afterEvaluate {
+    def nativeBuildTasks = tasks.matching { it.name.startsWith("buildCMake") }
+    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+        dependsOn nativeBuildTasks
+    }
+}
