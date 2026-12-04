@@ -55,6 +55,11 @@ add_library(imgdito SHARED
     ${REPO_ROOT}/gui/app_window.cc
     ${REPO_ROOT}/gui/simple_picker.cc
     ${REPO_ROOT}/gui/picker_model.cc
+    ${REPO_ROOT}/gui/home_view.cc
+    ${REPO_ROOT}/gui/editor_view.cc
+    ${REPO_ROOT}/gui/export_view.cc
+    ${REPO_ROOT}/gui/export_worker.cc
+    ${REPO_ROOT}/gui/media_scan.cc
     ${NATIVE_APP_GLUE}/android_native_app_glue.c)
 target_include_directories(imgdito PRIVATE ${NATIVE_APP_GLUE} ${VK_CANVAS_ANDROID_PLATFORM} ${REPO_ROOT}/gui)
 target_link_libraries(imgdito imgdito_core app_shell app_shell_android arc_fs vk_canvas_core android log z)

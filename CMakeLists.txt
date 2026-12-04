@@ -29,9 +29,9 @@ add_subdirectory(core)
 enable_testing()
 
 # UI-free GUI logic (picker model, ...) tested on Linux; the vk_canvas screens build only for Android.
-add_library(imgdito_gui_model STATIC gui/picker_model.cc)
+add_library(imgdito_gui_model STATIC gui/picker_model.cc gui/export_worker.cc)
 target_include_directories(imgdito_gui_model PUBLIC gui)
-target_link_libraries(imgdito_gui_model PUBLIC arc_fs)
+target_link_libraries(imgdito_gui_model PUBLIC arc_fs imgdito_core)
 file(GLOB IMGDITO_GUI_TEST_SOURCES CONFIGURE_DEPENDS gui/tests/*_test.cc)
 add_executable(imgdito_gui_tests core/tests/test_main.cc ${IMGDITO_GUI_TEST_SOURCES})
 target_include_directories(imgdito_gui_tests PRIVATE core/tests)

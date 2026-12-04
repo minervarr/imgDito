@@ -5,14 +5,12 @@
 #include <cstdio>
 
 #include "arc/fs/paths.hh"
+#include "media_scan.hh"
 #include "watermark.hh"
-#include "widgets_context.hh"
 #if defined(__ANDROID__)
 #include <android_native_app_glue.h>
 #include "storage_permission.hh"
 #endif
-
-using namespace ui::literals;
 
 namespace {
 constexpr const char* kFontRel = "fonts/Inter-SemiBold.ttf";
@@ -47,18 +45,21 @@ bool AppWindow::create(std::unique_ptr<Host> host) {
     }
     refreshGlyphs();
 
-    // Picker: browse from the storage root, start in Pictures when it exists.
-    std::string root = arc::fs::platformDirs().externalRoot;
+    // Picker: browse from the storage root, start in Pictures.
+    storageRoot_ = arc::fs::platformDirs().externalRoot;
 #if defined(__ANDROID__)
-    if (root.empty()) root = "/storage/emulated/0";
+    if (storageRoot_.empty()) storageRoot_ = "/storage/emulated/0";
 #else
-    if (root.empty()) root = "/";
+    if (storageRoot_.empty()) storageRoot_ = "/";
 #endif
-    picker_.setRoots(root, arc::fs::join(root, "Pictures"));
+    picker_.setRoots(storageRoot_, arc::fs::join(storageRoot_, "Pictures"));
     recheckStorage();
     host_->showWindow();
     return true;
 }
+
+std::string AppWindow::picturesOut() const { return arc::fs::join(arc::fs::join(storageRoot_, "Pictures"), "imgDito"); }
+std::string AppWindow::documentsOut() const { return arc::fs::join(arc::fs::join(storageRoot_, "Documents"), "imgDito"); }
 
 void AppWindow::refreshGlyphs() {
     const float shortSide = float(std::min(renderer_->width(), renderer_->height()));
@@ -114,26 +115,55 @@ bool AppWindow::onSurfaceRecreated() {
     return ok;
 }
 
+void AppWindow::onAppEvent(int id, intptr_t, intptr_t) {
+    if (id == kEventExportDone) {
+        exportResult_ = worker_.take();
+        exportFinished_ = true;
+        if (exportKind_ == ExportJob::Kind::Images || exportResult_.ok)
+            scanMedia(host_->nativeApp(), exportResult_.outputs);
+    }
+    markDirty();
+}
+
+// A horizontal swipe in the editor moves to the neighbouring image.
+void AppWindow::onDragEnd(int dx, int dy) {
+    if (screen_ != Screen::Editor || session_.images.empty()) return;
+    if (std::abs(dx) < 150 || std::abs(dx) < 2 * std::abs(dy)) return;
+    const int n = int(session_.images.size());
+    session_.current = std::clamp(session_.current + (dx < 0 ? 1 : -1), 0, n - 1);
+    specDirty_ = true;
+    markDirty();
+}
+
 void AppWindow::run() {
     while (running_) {
         beginFrame();  // clear last frame's input edges BEFORE the platform queues new ones
         host_->pump(/*haveWork=*/pendingFrames_ > 0 && !surfaceLost_);
         if (host_->quitRequested()) break;
         if (inputArrived()) markDirty();
+        if (host_->keyboardInset() != lastKbdInset_) { lastKbdInset_ = host_->keyboardInset(); markDirty(); }
+        if (worker_.busy()) markDirty();  // keep the progress bar moving
         if (surfaceLost_ || pendingFrames_ <= 0) continue;
         drawFrame();
         --pendingFrames_;
-        if (msdfFont_.hasMisses()) markDirty();  // re-arm: the bake lands next frame
+        if (msdfFont_.hasMisses() || decodedThisFrame_) markDirty();  // re-arm: next bake/decode lands next frame
     }
 }
 
 void AppWindow::shutdown() {
     running_ = false;
+    clearTextures();
     renderer_.reset();
+}
+
+double AppWindow::nowSeconds() const {
+    using namespace std::chrono;
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
 void AppWindow::drawFrame() {
     bakeGlyphMisses();
+    decodedThisFrame_ = false;
 
     frameCurves_.clear(); frameShapes_.clear(); frameImages_.clear();
     frameImagesFg_.clear(); msdfQuads_.clear();
@@ -146,50 +176,19 @@ void AppWindow::drawFrame() {
     const float w = float(renderer_->width()), h = float(renderer_->height());
     canvas.rect(0, 0, w, h, theme_.colors.background);
 
-    const Rect screen{0, 0, w, h};
     const SafeInsets in = host_->safeInsets();
     const Rect safe{float(in.left), float(in.top), w - float(in.left + in.right),
                     h - float(in.top + in.bottom + host_->keyboardInset())};
     ui::Context ctx(canvas, input(), store_, theme_, type_, nowSeconds());
-    if (picker_.active()) picker_.draw(ctx, safe);
-    else drawHome(ctx, safe);
-    (void)screen;
+    if (picker_.active()) {
+        picker_.draw(ctx, safe);
+    } else {
+        switch (screen_) {
+            case Screen::Editor: drawEditor(ctx, safe); break;
+            case Screen::Export: drawExport(ctx, safe); break;
+            default: drawHome(ctx, safe); break;
+        }
+    }
 
     renderer_->draw(frameCurves_, /*overlay_rotation_deg=*/0, frameImages_, frameImagesFg_, msdfQuads_, frameShapes_);
-}
-
-double AppWindow::nowSeconds() const {
-    using namespace std::chrono;
-    return duration<double>(steady_clock::now().time_since_epoch()).count();
-}
-
-void AppWindow::drawHome(ui::Context& c, const Rect& area) {
-    const float pad = c.space(16), rowH = c.space(56), gap = c.space(10);
-    float y = area.y + pad;
-    const float x = area.x + pad, w = area.w - 2 * pad;
-    ui::label(c, {x, y, w, rowH}, "imgDito", ui::TypeRole::Header);
-    y += rowH + gap;
-
-    if (!storageOk_) {
-        ui::label(c, {x, y, w, rowH}, "Storage access is needed to read and save images.", ui::TypeRole::Secondary);
-        y += rowH;
-#if defined(__ANDROID__)
-        if (ui::button(c, "home.grant"_id, {x, y, w, rowH}, "Grant storage access"))
-            if (auto* app = static_cast<android_app*>(host_->nativeApp())) request_all_files_access(app);
-#endif
-        return;
-    }
-
-    if (ui::button(c, "home.add"_id, {x, y, w, rowH}, "Add images")) {
-        picker_.begin({{"jpg", "jpeg", "png"}, true}, [this](std::vector<std::string> paths) {
-            for (auto& p : paths) picked_.push_back(std::move(p));
-            markDirty();
-        });
-    }
-    y += rowH + gap;
-    for (const auto& p : picked_) {
-        ui::label(c, {x, y, w, rowH}, arc::fs::filename(p), ui::TypeRole::Body);
-        y += rowH;
-        if (y > area.y + area.h) break;
-    }
 }
