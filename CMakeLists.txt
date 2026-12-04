@@ -18,5 +18,26 @@ add_subdirectory(framework/vk_canvas/first_party/vulkan_font_engine/third_party/
 
 find_package(ZLIB REQUIRED)
 
+# archive_engine: arc_fs only (arc_archive would download libarchive).
+set(ARC_BUILD_ARCHIVE OFF CACHE BOOL "" FORCE)
+set(ARC_BUILD_NET     OFF CACHE BOOL "" FORCE)
+set(ARC_BUILD_TAG     OFF CACHE BOOL "" FORCE)
+set(ARC_BUILD_FS      ON  CACHE BOOL "" FORCE)
+add_subdirectory(framework/archive_engine/core ${CMAKE_BINARY_DIR}/archive_engine)
+
 add_subdirectory(core)
 enable_testing()
+
+# UI-free GUI logic (picker model, ...) tested on Linux; the vk_canvas screens build only for Android.
+add_library(imgdito_gui_model STATIC gui/picker_model.cc)
+target_include_directories(imgdito_gui_model PUBLIC gui)
+target_link_libraries(imgdito_gui_model PUBLIC arc_fs)
+file(GLOB IMGDITO_GUI_TEST_SOURCES CONFIGURE_DEPENDS gui/tests/*_test.cc)
+add_executable(imgdito_gui_tests core/tests/test_main.cc ${IMGDITO_GUI_TEST_SOURCES})
+target_include_directories(imgdito_gui_tests PRIVATE core/tests)
+target_link_libraries(imgdito_gui_tests PRIVATE imgdito_gui_model imgdito_core)
+foreach(t ${IMGDITO_GUI_TEST_SOURCES})
+    get_filename_component(stem ${t} NAME_WE)
+    string(REGEX REPLACE "_test$" "" stem ${stem})
+    add_test(NAME ${stem} COMMAND imgdito_gui_tests ${stem}_test)
+endforeach()

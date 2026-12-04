@@ -7,6 +7,7 @@
 #include "font.hh"
 #include "frame_input_view.hh"  // app_shell: AppView adapter for immediate-mode UI
 #include "host.hh"
+#include "simple_picker.hh"
 #include "raster_font.hh"
 #include "renderer.hh"
 #include "state.hh"
@@ -28,15 +29,23 @@ public:
     // AppView
     void onHostResized() override;
     void onHostExposed() override { markDirty(); }
-    void onAppForegrounded() override { markDirty(); }
+    void onAppForegrounded() override;
     void onSurfaceLost() override { surfaceLost_ = true; }
     bool onSurfaceRecreated() override;
     void onAppEvent(int, intptr_t, intptr_t) override { markDirty(); }
+
+    // A finger lifting reports Up and then Leave in one batch; the stock adapter moves the pointer to
+    // (0,0) on Leave, so the frame sees "released outside the button" and the tap is lost. Touch
+    // has no hover, so the last contact position is kept.
+    void onMouseLeave() override { markDirty(); }
 
     void markDirty() { pendingFrames_ = 3; }
 
 private:
     void drawFrame();
+    void drawHome(ui::Context&, const Rect& area);
+    void recheckStorage();
+    double nowSeconds() const;
     void refreshGlyphs();
     void bakeGlyphMisses();
 
@@ -54,6 +63,9 @@ private:
     ui::TypeScale type_;
 
     Screen screen_ = Screen::Home;
+    SimplePicker picker_;
+    std::vector<std::string> picked_;   // Task 8 replaces this with Session
+    bool storageOk_ = true;
     int pendingFrames_ = 3;
     bool surfaceLost_ = false;
     bool running_ = true;
